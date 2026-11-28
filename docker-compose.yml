@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  eventos:
+    image: eventpass-eventos:1.0
+    ports:
+      - "8084:8084"
+    environment:
+      SERVER_PORT: "8084"
+      DB_URL: "jdbc:mysql://mysql-eventos:3306/BDeventos?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+      DB_USERNAME: "eventpass"
+      DB_PASSWORD: "${DB_PASSWORD}"
+    networks:
+      - eventpass-network
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+
+  mysql-eventos:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: BDeventos
+      MYSQL_USER: eventpass
+      MYSQL_PASSWORD: "${DB_PASSWORD}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+    volumes:
+      - mysql-eventos-data:/var/lib/mysql
+    networks:
+      - eventpass-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+
+networks:
+  eventpass-network:
+    driver: overlay
+
+volumes:
+  mysql-eventos-data:

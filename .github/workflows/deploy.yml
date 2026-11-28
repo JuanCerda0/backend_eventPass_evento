@@ -45,11 +45,17 @@ jobs:
       - name: Empaquetar aplicacion (.jar)
         run: mvn package -DskipTests
 
+      - name: Construir imagen Docker
+        run: docker build -t eventpass-eventos:1.0 .
+
+      - name: Verificar imagen Docker
+        run: docker image inspect eventpass-eventos:1.0
+
       - name: Guardar artefacto compilado en GitHub
         uses: actions/upload-artifact@v4
         with:
           name: eventpass-jar
-          path: target/eventos-0.0.1-SNAPSHOT.jar
+          path: target/eventos-0.0.1-SNAPSHOT-aws.jar
           if-no-files-found: error
 
   deploy-aws:

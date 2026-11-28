@@ -28,7 +28,7 @@ provider:
     LOGGING_FILE_NAME: "/tmp/eventpass.log"
 
 package:
-  artifact: target/eventos-0.0.1-SNAPSHOT.jar
+  artifact: target/eventos-0.0.1-SNAPSHOT-aws.jar
 
 functions:
   api:
