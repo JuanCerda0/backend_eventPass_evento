@@ -33,6 +33,14 @@ Si no hay aforo, responde `409` con un `ProblemDetail` que incluye `code: AFORO_
 
 Las escrituras de eventos están protegidas dentro del clúster con la clave de servicio; no se exponen por API Gateway. Si se desea administración desde clientes STAFF en el futuro, hará falta una ruta separada con autorización por rol. La reserva interna tampoco debe exponerse públicamente por Gateway.
 
+Para comprobar la protección en el despliegue AWS, con el manager encendido y AWS CLI configurado:
+
+```sh
+python scripts/smoke-write-auth-ssm.py
+```
+
+La sonda usa la clave del `.env` privado del manager sin imprimirla. Comprueba `GET 200`, `POST`/`PUT`/`DELETE 401` sin clave o con clave incorrecta, y `PUT 404` para un ID inexistente con clave válida. No crea, modifica ni elimina eventos. El 30-11-2026 pasó en SSM `55d128d1-6366-44ad-aafb-c447b56f1c72`; la sonda de Lambda también siguió alcanzando la reserva autenticada. [CI](https://github.com/git-john-droid/backend_eventPass_evento/actions/runs/46513895171) y [CD](https://github.com/git-john-droid/backend_eventPass_evento/actions/runs/46513895159) del push `0ea8c0d` terminaron correctamente y desplegaron Eventos `2/2` con MySQL `1/1`.
+
 ## Docker local
 
 El proyecto usa Java 17, Spring Boot 4.1.1, Maven Wrapper, Spring Data JPA y MySQL 8. Su Dockerfile tiene etapa de compilación, etapa JRE Alpine, capas de Spring Boot y ejecución con UID 10001. `.dockerignore` excluye `.env`, pruebas y archivos ajenos al build.
