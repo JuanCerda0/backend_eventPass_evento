@@ -1,227 +1,61 @@
 # EventPass — Microservicio de Eventos
 
-Microservicio responsable de administrar eventos y su disponibilidad de cupos. Expone operaciones CRUD para eventos y un endpoint interno de reserva que Órdenes utiliza durante el flujo de compra.
-
-Este servicio mantiene sus propios datos. No consulta las bases de datos de Órdenes, Tickets ni Users; la integración ocurre mediante HTTP.
-
-## Responsabilidades
-
-- Crear, listar, consultar, actualizar y eliminar eventos.
-- Registrar las reservas asociadas a un `ordenId`.
-- Descontar cupos disponibles de manera transaccional.
-- Evitar sobreventa mediante un bloqueo de escritura por evento.
-- Responder de forma idempotente cuando se repite una reserva con el mismo `ordenId`, evento y cantidad.
-
-Eventos no valida JWT en el contrato actual. Órdenes valida el JWT del comprador y lo reenvía a Tickets; la llamada de Órdenes a Eventos contiene el `ordenId` y la cantidad solicitada.
-
-## Tecnologías
-
-| Componente | Tecnología |
-| --- | --- |
-| Lenguaje | Java 17 |
-| Framework | Spring Boot 4.1.1 |
-| Construcción | Maven Wrapper |
-| API | Spring Web MVC / REST |
-| Persistencia | Spring Data JPA / Hibernate |
-| Base de datos | MySQL 8 |
-
-## Puertos de integración local
-
-| Componente | Puerto | Uso |
-| --- | ---: | --- |
-| Users | 8080 | Emite el JWT que presenta el comprador a Órdenes |
-| Tickets | 8081 | Emite las entradas solicitadas por Órdenes |
-| Órdenes | 8083 | Coordina la compra y llama a Eventos y Tickets |
-| Eventos | 8084 | Mantiene eventos y reserva cupos |
-| MySQL de Eventos | 3308 (host) | Base de datos exclusiva de Eventos |
-| MySQL de Órdenes | 3307 (host) | Base de datos exclusiva de Órdenes |
-
-Los puertos pueden ajustarse mediante variables de entorno.
+Eventos administra la programación y el aforo de los eventos. Mantiene su propia base MySQL y registra las reservas por `ordenId`. En el flujo asíncrono, la Lambda consumidora de SQS solicita una reserva antes de pedir a Tickets la emisión. Este servicio no consulta las bases de Órdenes, Tickets ni Users.
 
 ## API
 
-Base URL local: `http://localhost:8084`
+Base local: `http://localhost:8084`. Las rutas antiguas `/eventos` y `/interno/eventos` permanecen temporalmente como alias de las rutas `/api/v1`.
 
-### Operaciones CRUD de eventos
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/v1/eventos` | Listar eventos |
+| `GET` | `/api/v1/eventos/{eventoId}` | Consultar un evento |
+| `POST` | `/api/v1/eventos` | Crear un evento |
+| `PUT` | `/api/v1/eventos/{eventoId}` | Actualizar un evento |
+| `DELETE` | `/api/v1/eventos/{eventoId}` | Eliminar un evento |
+| `POST` | `/api/v1/interno/eventos/{eventoId}/reservas` | Reservar cupos para una orden |
 
-| Método | Ruta | Respuesta esperada | Descripción |
-| --- | --- | --- | --- |
-| `GET` | `/eventos` | `200 OK` | Lista todos los eventos |
-| `GET` | `/eventos/{eventoId}` | `200 OK` o `404 Not Found` | Consulta un evento |
-| `POST` | `/eventos` | `201 Created` | Crea un evento |
-| `PUT` | `/eventos/{eventoId}` | `200 OK` | Actualiza un evento existente |
-| `DELETE` | `/eventos/{eventoId}` | `204 No Content` | Elimina un evento |
-
-Ejemplo de creación:
+La reserva exige `X-EventPass-Service-Key` igual a `INTERNAL_SERVICE_KEY`. Una clave vacía o incorrecta responde `401`; una clave configurada debe tener al menos 32 caracteres. Lambda envía esta credencial mediante la red privada, fuera del mensaje SQS y de Git.
 
 ```http
-POST /eventos
+POST /api/v1/interno/eventos/45/reservas
+X-EventPass-Service-Key: <clave compartida>
 Content-Type: application/json
 ```
 
 ```json
-{
-  "nombre": "Evento de prueba",
-  "fecha": "2026-12-01",
-  "lugar": "Teatro",
-  "cupoTotal": 5,
-  "cupoDisponible": 5
-}
+{"ordenId":901,"cantidad":2}
 ```
 
-El `id` es generado por la base de datos. La respuesta contiene los campos del evento, incluido ese identificador.
+La respuesta `200` incluye `ordenId`, `eventoId`, `cantidad` y `resultado: RESERVADA`. La reserva es idempotente para el mismo `ordenId`, evento y cantidad. La transacción bloquea la fila del evento al comprobar y descontar cupos, para evitar sobreventa concurrente.
 
-### Reservar cupos
+Si no hay aforo, responde `409` con un `ProblemDetail` que incluye `code: AFORO_INSUFICIENTE` y `detail: No hay cupos suficientes`. Si el `ordenId` ya tiene una reserva con datos distintos, el `409` incluye `code: RESERVA_CONFLICTO`. Lambda solo marca la orden `RECHAZADA` ante el primer código; otros errores se reintentan. Identificadores o cantidades inválidos responden `400`; evento inexistente, `404`.
 
-```http
-POST /interno/eventos/{eventoId}/reservas
-Content-Type: application/json
-```
+El CRUD de eventos no implementa autorización por usuario todavía. Antes de exponerlo por API Gateway hay que definir qué operaciones serán públicas y cuáles requerirán STAFF. La ruta de reserva sí exige la clave de servicio y no debe exponerse públicamente por Gateway.
 
-```json
-{
-  "ordenId": 101,
-  "cantidad": 2
-}
-```
+## Docker local
 
-Respuesta `200 OK`:
+El proyecto usa Java 17, Spring Boot 4.1.1, Maven Wrapper, Spring Data JPA y MySQL 8. Su Dockerfile tiene etapa de compilación, etapa JRE Alpine, capas de Spring Boot y ejecución con UID 10001. `.dockerignore` excluye `.env`, pruebas y archivos ajenos al build.
 
-```json
-{
-  "eventoId": 1,
-  "ordenId": 101,
-  "cantidad": 2,
-  "resultado": "RESERVADA"
-}
-```
-
-El `eventoId`, `ordenId` y `cantidad` deben ser positivos. Eventos verifica el aforo disponible y persiste la reserva con `ordenId` como identificador único.
-
-| Estado | Situación |
-| --- | --- |
-| `200 OK` | Reserva realizada, o repetición idéntica de una reserva ya registrada |
-| `400 Bad Request` | `eventoId`, `ordenId` o `cantidad` falta o no es positivo |
-| `404 Not Found` | No existe el evento solicitado |
-| `409 Conflict` | No hay cupos suficientes o el `ordenId` ya tiene una reserva con otros datos |
-
-Si se repite una reserva con el mismo `ordenId`, `eventoId` y cantidad, devuelve la reserva ya guardada sin volver a descontar cupos. Si el mismo `ordenId` se presenta con datos distintos, responde `409 Conflict`.
-
-## Flujo de compra
-
-Órdenes coordina la compra. Primero crea la orden y consulta Eventos para reservar el aforo. Si Eventos confirma la reserva, Órdenes llama a Tickets para emitir las entradas y actualiza el estado de la orden.
-
-```mermaid
-sequenceDiagram
-    actor Comprador
-    participant Ordenes
-    participant Eventos
-    participant DBEventos as MySQL de Eventos
-    participant Tickets
-
-    Comprador->>Ordenes: POST /ordenes + JWT + eventoId + cantidad
-    Ordenes->>Eventos: POST /interno/eventos/{eventoId}/reservas
-    Eventos->>DBEventos: Bloquear evento y revisar aforo
-    alt Aforo insuficiente
-        Eventos-->>Ordenes: 409 Conflict
-        Ordenes-->>Comprador: Orden RECHAZADA
-    else Hay aforo
-        Eventos->>DBEventos: Descontar cupos y guardar reserva por ordenId
-        Eventos-->>Ordenes: 200 OK, RESERVADA
-        Ordenes->>Tickets: Solicitar emisión con JWT del comprador
-        Tickets-->>Ordenes: Entradas emitidas
-        Ordenes-->>Comprador: 201 Created, orden EMITIDA
-    end
-```
-
-Las bases de datos son independientes: Órdenes persiste las órdenes en su MySQL y Eventos administra sus eventos y reservas en el suyo.
-
-## Configuración local
-
-### Requisitos
-
-- JDK 17.
-- Docker Desktop y Docker Compose, o una instancia MySQL 8 compatible.
-- Para la compra completa: Órdenes, Tickets y Users disponibles además de Eventos.
-
-### Variables de entorno
-
-Copia `.env.example` como `.env` en la raíz del repositorio:
+Copia `.env.example` a `.env` y configura la clave de servicio. Las contraseñas de ejemplo son sencillas para el laboratorio; `.env` está ignorado por Git. El Compose local levanta aplicación y MySQL propio, publica puertos solo en `127.0.0.1`, espera la base saludable y ejecuta la aplicación con sistema de archivos de solo lectura, `/tmp` temporal y sin capacidades Linux:
 
 ```powershell
-Copy-Item .env.example .env
+docker compose -p eventpass-eventos-ep3 -f compose.local.yaml up -d --build
+docker compose -p eventpass-eventos-ep3 -f compose.local.yaml down
 ```
 
-Variables principales:
+`down` sin `-v` conserva el volumen MySQL. Los puertos locales son `8084` para HTTP y `3308` para MySQL. El Compose desactiva la autoconfiguración del adaptador de Lambda dentro del contenedor; de otro modo, el JAR inicia Spring y termina sin abrir Tomcat. La Lambda Java HTTP y el contenedor son modos de ejecución diferentes.
 
-| Variable | Valor local sugerido | Descripción |
-| --- | --- | --- |
-| `SERVER_PORT` | `8084` | Puerto HTTP de Eventos |
-| `DB_URL` | `jdbc:mysql://localhost:3308/BDeventos?...` | Conexión a la base de Eventos |
-| `DB_USERNAME` | `root` | Usuario de MySQL local |
-| `DB_PASSWORD` | vacío | Compose local permite root sin contraseña |
-| `MYSQL_HOST_PORT` | `3308` | Puerto de MySQL publicado en el host |
-| `MYSQL_ALLOW_EMPTY_PASSWORD` | `yes` | Permite contraseña vacía para pruebas locales |
+En la prueba local del 30-11-2026, MySQL llegó a `healthy`, `GET /api/v1/eventos` respondió `200`, la reserva sin clave respondió `401` y con clave y cuerpo inválido respondió `400`. El proceso corrió como UID 10001. Los contenedores de prueba se detuvieron conservando el volumen.
 
-`.env` está ignorado por Git. No lo publiques. Hibernate usa `ddl-auto=update` y crea o actualiza las tablas `eventos` y `reservas_evento` al iniciar.
-
-### Levantar MySQL de Eventos
-
-El Compose crea únicamente la base `BDeventos`. Usa el puerto host `3308` para coexistir con el MySQL de Órdenes, que usa `3307`.
+## Pruebas independientes
 
 ```powershell
-docker compose -f compose.mysql.yaml up -d
+.\mvnw.cmd test
 ```
 
-Para detener el contenedor sin borrar el volumen de datos:
+Las pruebas usan H2 únicamente bajo el perfil `test`; no requieren MySQL ni otros microservicios. Cubren arranque, error estable por falta de cupos, conflicto de reserva distinto y rechazo de llamada interna sin clave. H2 en memoria no debe almacenar el aforo del sistema desplegado.
 
-```powershell
-docker compose -f compose.mysql.yaml down
-```
+## Despliegue pendiente
 
-### Ejecutar Eventos
-
-Desde la raíz del repositorio, en PowerShell:
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-La API quedará disponible en `http://localhost:8084`.
-
-## Pruebas manuales con Postman
-
-Configura una colección con base URL `http://localhost:8084`.
-
-1. Crea un evento con aforo total y disponible de `5` usando `POST /eventos` y guarda el `id` recibido.
-2. Reserva `3` cupos con `POST /interno/eventos/{id}/reservas`, `ordenId` positivo y cantidad `3`. Debe responder `200 OK`.
-3. Repite exactamente la solicitud con el mismo `ordenId`. Debe responder `200 OK` sin volver a descontar cupos.
-4. Intenta reservar más cupos que los disponibles usando otro `ordenId`. Debe responder `409 Conflict` y conservar el aforo.
-5. Prueba una cantidad igual a `0`; debe responder `400 Bad Request`.
-6. Para probar la integración, inicia también Users, Órdenes y Tickets. Crea una compra desde `POST http://localhost:8083/ordenes` con un JWT de comprador válido; se espera `201 Created` y estado `EMITIDA`.
-
-En la prueba integrada realizada, Órdenes devolvió `201 Created` con estado `EMITIDA` y un ticket, y la consulta posterior del evento mostró que su aforo disponible se redujo en uno. La consulta de Órdenes devolvió estado `EMITIDA`; ese endpoint no incluye los tickets y muestra `tickets: null`.
-
-## Alcance y limitaciones
-
-- El endpoint interno de reservas no valida JWT según el contrato actual; se espera que la llamada ocurra entre servicios del entorno de integración.
-- Los endpoints CRUD tampoco tienen autenticación ni autorización implementadas.
-- La concurrencia en una reserva se protege bloqueando la fila del evento durante la transacción; la prueba manual informada no fue una prueba de carga concurrente.
-- Si Eventos reserva cupos y después falla la emisión de Tickets, no hay compensación automática para liberar esos cupos.
-- La validación detallada de los campos del CRUD y los formatos de fecha sigue siendo básica.
-- No se contempla reembolso ni liberación manual de entradas en este alcance.
-- Esta guía cubre la ejecución local del contrato evaluado; no describe despliegue en AWS.
-
-## Estructura del código
-
-```text
-src/main/java/Event_pass/eventos/
-├── controller/   # Endpoints REST de eventos y reservas
-├── model/        # Entidades Evento y Reserva
-├── repository/   # Persistencia JPA y bloqueo para reservar cupos
-└── services/     # Reglas de eventos y reservas
-```
-
-## Flujo de ramas
-
-`main` contiene la versión estable, `develop` integra los cambios y `feature/*` contiene el trabajo funcional. Las ramas feature se proponen mediante PR hacia `develop`; el PR y su revisión los realiza el equipo.
+El `docker-compose.yml` anterior está orientado a Swarm y todavía requiere ajustes y prueba para la entrega cloud. El `serverless.yml` de la API HTTP Java usa H2 en memoria y un ARN de rol de otra cuenta; esa configuración no sirve como persistencia de reservas del flujo real. La ruta recomendada es desplegar Eventos en Swarm con MySQL persistente y conectar nuestra Lambda consumidora por la red privada. La configuración Swarm, CI/CD y la prueba integral corresponden al siguiente paso del roadmap.

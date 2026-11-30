@@ -1,0 +1,46 @@
+services:
+  mysql-eventos:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: BDeventos
+      MYSQL_USER: eventpass
+      MYSQL_PASSWORD: "${DB_PASSWORD:-eventos_local_dev}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-eventos_root_dev}"
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3308}:3306"
+    volumes:
+      - mysql-eventos-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  eventos:
+    build:
+      context: .
+      args:
+        VCS_REF: "${VCS_REF:-local}"
+    image: eventpass-eventos:local
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: "8084"
+      DB_URL: jdbc:mysql://mysql-eventos:3306/BDeventos?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: eventpass
+      SPRING_AUTOCONFIGURE_EXCLUDE: org.springframework.cloud.function.serverless.web.ServerlessAutoConfiguration
+    ports:
+      - "127.0.0.1:8084:8084"
+    depends_on:
+      mysql-eventos:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  mysql-eventos-data:

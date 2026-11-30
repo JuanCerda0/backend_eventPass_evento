@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import Event_pass.eventos.model.Evento;
 import Event_pass.eventos.model.Reserva;
@@ -20,6 +21,7 @@ public class EventoService {
     private final EventoRepository eventoRepository;
     private final ReservaRepository reservaRepository;
 
+    @Autowired
     public EventoService(EventoRepository eventoRepository, ReservaRepository reservaRepository) {
         this.eventoRepository = eventoRepository;
         this.reservaRepository = reservaRepository;

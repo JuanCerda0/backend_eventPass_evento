@@ -2,5 +2,11 @@ target
 .git
 .github
 .idea
+.vscode
 .env
+.env.*
+src/test
+*.md
+compose*.yaml
+docker-compose.yml
 *.log
