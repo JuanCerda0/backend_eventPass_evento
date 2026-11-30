@@ -2,6 +2,7 @@ package Event_pass.eventos.controller;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,11 +17,12 @@ import Event_pass.eventos.model.Evento;
 import Event_pass.eventos.services.EventoService;
 
 @RestController
-@RequestMapping("/eventos")
+@RequestMapping({"/api/v1/eventos", "/eventos"})
 public class EventoController {
 
     private final EventoService eventoService;
 
+    @Autowired
     public EventoController(EventoService eventoService) {
         this.eventoService = eventoService;
     }
