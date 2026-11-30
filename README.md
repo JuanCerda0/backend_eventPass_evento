@@ -42,6 +42,8 @@ Los puertos pueden ajustarse mediante variables de entorno.
 
 Base URL local: `http://localhost:8084`
 
+Las operaciones de eventos también están disponibles bajo `/api/v1/eventos`. Las rutas `/eventos` se conservan temporalmente para los clientes existentes.
+
 ### Operaciones CRUD de eventos
 
 | Método | Ruta | Respuesta esperada | Descripción |
@@ -74,7 +76,7 @@ El `id` es generado por la base de datos. La respuesta contiene los campos del e
 ### Reservar cupos
 
 ```http
-POST /interno/eventos/{eventoId}/reservas
+POST /api/v1/interno/eventos/{eventoId}/reservas
 Content-Type: application/json
 ```
 
@@ -98,14 +100,19 @@ Respuesta `200 OK`:
 
 El `eventoId`, `ordenId` y `cantidad` deben ser positivos. Eventos verifica el aforo disponible y persiste la reserva con `ordenId` como identificador único.
 
+`POST /interno/eventos/{eventoId}/reservas` permanece como alias temporal para los clientes existentes. La ruta versionada y el alias devuelven el mismo cuerpo y los mismos errores.
+
 | Estado | Situación |
 | --- | --- |
 | `200 OK` | Reserva realizada, o repetición idéntica de una reserva ya registrada |
 | `400 Bad Request` | `eventoId`, `ordenId` o `cantidad` falta o no es positivo |
 | `404 Not Found` | No existe el evento solicitado |
-| `409 Conflict` | No hay cupos suficientes o el `ordenId` ya tiene una reserva con otros datos |
+| `409 Conflict` + `code: AFORO_INSUFICIENTE` | No hay cupos suficientes |
+| `409 Conflict` + `code: RESERVA_CONFLICTO` | El `ordenId` ya tiene una reserva con otros datos |
 
 Si se repite una reserva con el mismo `ordenId`, `eventoId` y cantidad, devuelve la reserva ya guardada sin volver a descontar cupos. Si el mismo `ordenId` se presenta con datos distintos, responde `409 Conflict`.
+
+Los errores de reserva se expresan como `ProblemDetail`. Para falta de aforo, `detail` conserva `No hay cupos suficientes` y `code` vale `AFORO_INSUFICIENTE`; Lambda puede distinguirla de una reserva inconsistente sin interpretar todos los `409` como falta de cupos.
 
 ## Flujo de compra
 
