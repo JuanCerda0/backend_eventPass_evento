@@ -56,6 +56,19 @@ En la prueba local del 30-11-2026, MySQL llegó a `healthy`, `GET /api/v1/evento
 
 Las pruebas usan H2 únicamente bajo el perfil `test`; no requieren MySQL ni otros microservicios. Cubren arranque, error estable por falta de cupos, conflicto de reserva distinto y rechazo de llamada interna sin clave. H2 en memoria no debe almacenar el aforo del sistema desplegado.
 
-## Despliegue pendiente
+## Swarm y CI/CD del laboratorio
 
-El `docker-compose.yml` anterior está orientado a Swarm y todavía requiere ajustes y prueba para la entrega cloud. El `serverless.yml` de la API HTTP Java usa H2 en memoria y un ARN de rol de otra cuenta; esa configuración no sirve como persistencia de reservas del flujo real. La ruta recomendada es desplegar Eventos en Swarm con MySQL persistente y conectar nuestra Lambda consumidora por la red privada. La configuración Swarm, CI/CD y la prueba integral corresponden al siguiente paso del roadmap.
+`stack.swarm.yaml` define dos réplicas de Eventos, una MySQL con volumen `mysql-data` fijada al nodo `eventpass_db=true`, red overlay y actualizaciones con rollback. La aplicación usa filesystem de solo lectura, `/tmp` temporal y `/actuator/health` como healthcheck. MySQL no publica su puerto. El volumen local persiste en el manager, pero no se replica al worker. El stack desactiva la autoconfiguración serverless para ejecutar Tomcat.
+
+En el manager se guarda `/opt/eventpass/eventos/.env` con permisos `600`. Copia `.env.swarm.example` a `.env.swarm` **local**, completa la misma clave interna de Lambda/Tickets y ejecuta con AWS Academy activo:
+
+```powershell
+python scripts/configure-manager-env.py --service eventos
+python scripts/deploy-aws-ssm.py --service eventos --image <CUENTA>.dkr.ecr.us-east-1.amazonaws.com/eventpass-eventos:<SHA_COMPLETO>
+```
+
+El primer script envía configuración por SSM sin imprimir valores; `.env.swarm` queda fuera de Git. El segundo transfiere stack y script al manager, inicia sesión en ECR, despliega y comprueba `2/2` de aplicación y `1/1` de MySQL. Requiere la imagen previamente publicada en ECR. Las variables Swarm son visibles para administradores del clúster; los valores sencillos son solo para el laboratorio.
+
+`CI Eventos` prueba Maven y construye Docker desde `develop`. `CD Eventos` solo despliega desde `git-john-droid/backend_eventPass_evento`, con secretos temporales `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`, manager activo y ECR de `us-east-1`. Provisiona ECR, publica una imagen con etiqueta SHA y actualiza Swarm mediante SSM. `workflow_dispatch` permite lanzamiento manual; la variable `CD_ENABLED=true` habilita CD automático por push. La cuenta principal conserva un fork para atribución sin modificar el original del compañero.
+
+El `serverless.yml` de la API HTTP Java usa H2 en memoria y un ARN de rol de otra cuenta; no se usa en el flujo de reservas desplegado. La prueba integrada con la Lambda consumidora, SQS y API Gateway corresponde a pasos posteriores. El CRUD público de Eventos requiere autorización antes de exponerse por Gateway.
