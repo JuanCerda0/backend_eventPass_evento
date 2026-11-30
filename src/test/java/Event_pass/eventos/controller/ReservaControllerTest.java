@@ -17,17 +17,21 @@ import org.springframework.web.server.ResponseStatusException;
 
 import Event_pass.eventos.model.Reserva;
 import Event_pass.eventos.services.EventoService;
+import Event_pass.eventos.security.ServicioInternoAuth;
 
 class ReservaControllerTest {
+
+    private static final String KEY = "eventpass-service-test-key-32-chars";
 
     @Test
     void faltaDeCuposDevuelveCodigoEstable() throws Exception {
         EventoService service = mock(EventoService.class);
         when(service.reservarCupos(eq(45L), any(Reserva.class)))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "No hay cupos suficientes"));
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service)).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service, new ServicioInternoAuth(KEY))).build();
 
         mvc.perform(post("/api/v1/interno/eventos/45/reservas")
+                .header("X-EventPass-Service-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"ordenId\":901,\"cantidad\":2}"))
                 .andExpect(status().isConflict())
@@ -41,12 +45,25 @@ class ReservaControllerTest {
         when(service.reservarCupos(eq(45L), any(Reserva.class)))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT,
                         "El orden ya tiene una reserva con datos diferentes"));
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service)).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service, new ServicioInternoAuth(KEY))).build();
 
         mvc.perform(post("/interno/eventos/45/reservas")
+                .header("X-EventPass-Service-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"ordenId\":901,\"cantidad\":2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RESERVA_CONFLICTO"));
+    }
+
+    @Test
+    void reservaInternaExigeClaveDeServicio() throws Exception {
+        EventoService service = mock(EventoService.class);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service, new ServicioInternoAuth(KEY))).build();
+
+        mvc.perform(post("/api/v1/interno/eventos/45/reservas")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"ordenId\":901,\"cantidad\":2}"))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(service);
     }
 }
