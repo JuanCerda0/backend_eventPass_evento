@@ -10,12 +10,12 @@ Base local: `http://localhost:8084`. Las rutas antiguas `/eventos` y `/interno/e
 |---|---|---|
 | `GET` | `/api/v1/eventos` | Listar eventos |
 | `GET` | `/api/v1/eventos/{eventoId}` | Consultar un evento |
-| `POST` | `/api/v1/eventos` | Crear un evento |
-| `PUT` | `/api/v1/eventos/{eventoId}` | Actualizar un evento |
-| `DELETE` | `/api/v1/eventos/{eventoId}` | Eliminar un evento |
+| `POST` | `/api/v1/eventos` | Crear un evento; requiere clave de servicio |
+| `PUT` | `/api/v1/eventos/{eventoId}` | Actualizar un evento; requiere clave de servicio |
+| `DELETE` | `/api/v1/eventos/{eventoId}` | Eliminar un evento; requiere clave de servicio |
 | `POST` | `/api/v1/interno/eventos/{eventoId}/reservas` | Reservar cupos para una orden |
 
-La reserva exige `X-EventPass-Service-Key` igual a `INTERNAL_SERVICE_KEY`. Una clave vacía o incorrecta responde `401`; una clave configurada debe tener al menos 32 caracteres. Lambda envía esta credencial mediante la red privada, fuera del mensaje SQS y de Git.
+La reserva y las escrituras de eventos exigen `X-EventPass-Service-Key` igual a `INTERNAL_SERVICE_KEY`, tanto en `/api/v1` como en los alias antiguos. Una clave ausente o incorrecta responde `401`; una clave configurada debe tener al menos 32 caracteres. Lambda envía esta credencial para reservar mediante la red privada, fuera del mensaje SQS y de Git. Los `GET` siguen siendo públicos. La clave de servicio es para procesos internos; no debe enviarse a compradores ni exponerse por API Gateway.
 
 ```http
 POST /api/v1/interno/eventos/45/reservas
@@ -31,7 +31,7 @@ La respuesta `200` incluye `ordenId`, `eventoId`, `cantidad` y `resultado: RESER
 
 Si no hay aforo, responde `409` con un `ProblemDetail` que incluye `code: AFORO_INSUFICIENTE` y `detail: No hay cupos suficientes`. Si el `ordenId` ya tiene una reserva con datos distintos, el `409` incluye `code: RESERVA_CONFLICTO`. Lambda solo marca la orden `RECHAZADA` ante el primer código; otros errores se reintentan. Identificadores o cantidades inválidos responden `400`; evento inexistente, `404`.
 
-El CRUD de eventos no implementa autorización por usuario todavía. Antes de exponerlo por API Gateway hay que definir qué operaciones serán públicas y cuáles requerirán STAFF. La ruta de reserva sí exige la clave de servicio y no debe exponerse públicamente por Gateway.
+Las escrituras de eventos están protegidas dentro del clúster con la clave de servicio; no se exponen por API Gateway. Si se desea administración desde clientes STAFF en el futuro, hará falta una ruta separada con autorización por rol. La reserva interna tampoco debe exponerse públicamente por Gateway.
 
 ## Docker local
 
@@ -83,5 +83,5 @@ El `serverless.yml` de la API HTTP Java usa H2 en memoria y un ARN de rol de otr
 - Con `CD_ENABLED=true` en el fork de Actions, el push de `develop` lanzó [CI](https://github.com/git-john-droid/backend_eventPass_evento/actions/runs/46415917167) y [CD](https://github.com/git-john-droid/backend_eventPass_evento/actions/runs/46415917187) automáticamente; ambos terminaron en éxito. CD publicó la imagen `ddafd4a882115e27dfef297b767d879616b1d6c1` y actualizó Swarm por SSM. Eventos quedó `2/2`, MySQL `1/1`, healthcheck `200` y el evento `id=1` siguió disponible desde el worker tras reiniciar el laboratorio.
 - Los tres secrets temporales de AWS Academy deben renovarse en el fork cuando roten. El `.env` del manager permanece en su disco; el manager `t3.medium` consume créditos mientras siga encendido.
 - El orquestador de `Tickets-EventPass/scripts/deploy-all-aws-ssm.py` muestra un plan y, con `--apply`, reconcilia los cuatro stacks Swarm ya instalados sin unir bases ni `.env`. La prueba dejó Eventos `2/2` distribuido entre manager y worker, MySQL `1/1` y su misma imagen ECR; las otras tres APIs también quedaron `2/2`.
-- API Gateway `https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com` expone únicamente `GET /api/v1/eventos` y `GET /api/v1/eventos/{eventoId}` mediante VPC Link y ALB interno. `POST`/`PUT`/`DELETE`, la reserva `/api/v1/interno/eventos/*` y Actuator no tienen ruta externa; `8084` no admite CIDR públicos. La consulta del evento `1` respondió `200` desde Internet y la orden `4` redujo su aforo de `2` a `1` por la reserva privada de Lambda; la orden `5` fue rechazada sin cambio de aforo. Los métodos de escritura siguen sin autenticación dentro del clúster y requieren protección adicional antes de ampliar el acceso.
+- API Gateway `https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com` expone únicamente `GET /api/v1/eventos` y `GET /api/v1/eventos/{eventoId}` mediante VPC Link y ALB interno. `POST`/`PUT`/`DELETE`, la reserva `/api/v1/interno/eventos/*` y Actuator no tienen ruta externa; `8084` no admite CIDR públicos. La consulta del evento `1` respondió `200` desde Internet y la orden `4` redujo su aforo de `2` a `1` por la reserva privada de Lambda; la orden `5` fue rechazada sin cambio de aforo. Dentro del clúster, las escrituras exigen ahora la misma clave de servicio que la reserva.
 - La Lambda consumidora llamó a la ruta privada de reserva con la clave de servicio. Para la orden `1`, reservó dos cupos del evento `1` (`5→3`) y permitió emitir dos tickets. Para la orden `2`, una solicitud de nueve cupos produjo `AFORO_INSUFICIENTE`: la orden terminó rechazada, sin tickets y con aforo `3`. El duplicado correcto de la orden `1` fue reconocido como finalizado sin nueva reserva. MySQL conservó el aforo entre réplicas y llamadas.
