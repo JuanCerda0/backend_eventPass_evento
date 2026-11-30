@@ -73,4 +73,5 @@ jobs:
         run: python3 scripts/deploy-aws-ssm.py --service eventos --image '${{ steps.image.outputs.uri }}'
       - name: Registrar resultado
         if: steps.manager.outputs.ready == 'true'
-        run: echo "Eventos desplegado: ${{ steps.image.outputs.uri }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Eventos desplegado: ${{ steps.image.outputs.uri }}" >> "$GITHUB_STEP_SUMMARY"
