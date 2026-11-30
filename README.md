@@ -72,3 +72,11 @@ El primer script envía configuración por SSM sin imprimir valores; `.env.swarm
 `CI Eventos` prueba Maven y construye Docker desde `develop`. `CD Eventos` solo despliega desde `git-john-droid/backend_eventPass_evento`, con secretos temporales `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`, manager activo y ECR de `us-east-1`. Provisiona ECR, publica una imagen con etiqueta SHA y actualiza Swarm mediante SSM. `workflow_dispatch` permite lanzamiento manual; la variable `CD_ENABLED=true` habilita CD automático por push. La cuenta principal conserva un fork para atribución sin modificar el original del compañero.
 
 El `serverless.yml` de la API HTTP Java usa H2 en memoria y un ARN de rol de otra cuenta; no se usa en el flujo de reservas desplegado. La prueba integrada con la Lambda consumidora, SQS y API Gateway corresponde a pasos posteriores. El CRUD público de Eventos requiere autorización antes de exponerse por Gateway.
+
+### Evidencia del laboratorio (30-11-2026)
+
+- `develop` se publicó en `JuanCerda0/backend_eventPass_evento` y `git-john-droid/backend_eventPass_evento`; el repositorio original `lukasv27/backend_eventPass_evento` no se modificó.
+- ECR `eventpass-eventos` usa etiquetas inmutables y escaneo. La imagen `c45753daf5c052f08fed0dadf840bc1fdff5816e` se publicó desde [CD manual](https://github.com/git-john-droid/backend_eventPass_evento/actions/runs/46370052200). Esa ejecución falló esperando la primera inicialización MySQL; el stack quedó recuperado después con esa misma imagen.
+- Swarm alcanzó Eventos `2/2` y MySQL `1/1`. Desde el worker, `/actuator/health` y el listado respondieron `200`; la reserva sin clave respondió `401`.
+- Se creó el evento de laboratorio `id=1`, se renovaron las réplicas de la API y el mismo evento siguió disponible desde el worker. Eventos escaló de `2/2` a `3/3`, respondió `200`, y volvió a `2/2`. Esto comprueba persistencia de MySQL y escalado de la aplicación, no alta disponibilidad de la base.
+- Para alojar los cuatro stacks, el manager se amplió de `t3.small` a `t3.medium`. El puerto `8084` está permitido solo desde el grupo de seguridad del clúster. Falta repetir el CD de GitHub y probar que un push despliega automáticamente con credenciales AWS vigentes.
