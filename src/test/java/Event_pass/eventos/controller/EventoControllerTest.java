@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import Event_pass.eventos.model.Evento;
+import Event_pass.eventos.dto.EventoSolicitud;
 import Event_pass.eventos.security.ServicioInternoAuth;
 import Event_pass.eventos.services.EventoService;
 
@@ -59,8 +60,8 @@ class EventoControllerTest {
     void claveValidaPermiteEscritura() throws Exception {
         EventoService service = mock(EventoService.class);
         Evento result = new Evento(1L, "Festival", "2026-12-01", "Santiago");
-        when(service.crearEvento(any(Evento.class))).thenReturn(result);
-        when(service.actualizarEvento(eq(1L), any(Evento.class))).thenReturn(result);
+        when(service.crearEvento(any(EventoSolicitud.class))).thenReturn(result);
+        when(service.actualizarEvento(eq(1L), any(EventoSolicitud.class))).thenReturn(result);
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
                 new EventoController(service, new ServicioInternoAuth(KEY))).build();
 

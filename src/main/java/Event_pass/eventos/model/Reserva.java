@@ -3,7 +3,10 @@ package Event_pass.eventos.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 @Entity
@@ -14,8 +17,9 @@ public class Reserva {
     @Column(name = "orden_id", nullable = false)
     private Long ordenId;
 
-    @Column(name = "evento_id", nullable = false)
-    private Long eventoId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "evento_id", nullable = false)
+    private Evento evento;
 
     @Column(nullable = false)
     private Long cantidad;
@@ -27,11 +31,11 @@ public class Reserva {
     }
 
     public Long getEventoId() {
-        return eventoId;
+        return evento.getId();
     }
 
-    public void setEventoId(Long eventoId) {
-        this.eventoId = eventoId;
+    public void setEvento(Evento evento) {
+        this.evento = evento;
     }
 
     public Long getOrdenId() {

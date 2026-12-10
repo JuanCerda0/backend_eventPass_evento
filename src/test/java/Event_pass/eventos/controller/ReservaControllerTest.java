@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
-import Event_pass.eventos.model.Reserva;
+import Event_pass.eventos.dto.ReservaSolicitud;
 import Event_pass.eventos.services.EventoService;
 import Event_pass.eventos.security.ServicioInternoAuth;
 
@@ -26,7 +26,7 @@ class ReservaControllerTest {
     @Test
     void faltaDeCuposDevuelveCodigoEstable() throws Exception {
         EventoService service = mock(EventoService.class);
-        when(service.reservarCupos(eq(45L), any(Reserva.class)))
+        when(service.reservarCupos(eq(45L), any(ReservaSolicitud.class)))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "No hay cupos suficientes"));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service, new ServicioInternoAuth(KEY))).build();
 
@@ -42,7 +42,7 @@ class ReservaControllerTest {
     @Test
     void reservaInconsistenteNoPareceFaltaDeCupos() throws Exception {
         EventoService service = mock(EventoService.class);
-        when(service.reservarCupos(eq(45L), any(Reserva.class)))
+        when(service.reservarCupos(eq(45L), any(ReservaSolicitud.class)))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT,
                         "El orden ya tiene una reserva con datos diferentes"));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReservaController(service, new ServicioInternoAuth(KEY))).build();
