@@ -1,7 +1,8 @@
 
 package Event_pass.eventos.controller;
 
-import Event_pass.eventos.model.Reserva;
+import Event_pass.eventos.dto.ReservaRespuesta;
+import Event_pass.eventos.dto.ReservaSolicitud;
 import Event_pass.eventos.services.EventoService;
 import Event_pass.eventos.security.ServicioInternoAuth;
 
@@ -27,10 +28,10 @@ public class ReservaController {
     }
 
     @PostMapping("/{eventoId}/reservas")
-    public ResponseEntity<Reserva> reservarCupos(
+    public ResponseEntity<ReservaRespuesta> reservarCupos(
             @PathVariable Long eventoId,
             @RequestHeader(value = "X-EventPass-Service-Key", required = false) String key,
-            @RequestBody Reserva reserva) {
+            @RequestBody ReservaSolicitud reserva) {
 
         auth.requireKey(key);
         return ResponseEntity.ok(eventoService.reservarCupos(eventoId, reserva));

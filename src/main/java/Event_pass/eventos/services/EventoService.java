@@ -8,6 +8,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import Event_pass.eventos.model.Evento;
 import Event_pass.eventos.model.Reserva;
+import Event_pass.eventos.dto.EventoSolicitud;
+import Event_pass.eventos.dto.ReservaRespuesta;
+import Event_pass.eventos.dto.ReservaSolicitud;
 import Event_pass.eventos.repository.EventoRepository;
 import Event_pass.eventos.repository.ReservaRepository;
 
@@ -38,83 +41,122 @@ public class EventoService {
     }
 
     // Crear evento
-    public Evento crearEvento(Evento evento) {
+    public Evento crearEvento(EventoSolicitud solicitud) {
+        validarEvento(solicitud);
+        Evento evento = new Evento(null, solicitud.nombre(), solicitud.fecha(), solicitud.lugar());
+        evento.setCupoTotal(solicitud.cupoTotal());
+        evento.setCupoDisponible(solicitud.cupoDisponible() == null
+                ? solicitud.cupoTotal() : solicitud.cupoDisponible());
         return eventoRepository.save(evento);
     }
 
     // Actualizar evento
-    public Evento actualizarEvento(Long eventoId, Evento eventoActualizado) {
+    @Transactional
+    public Evento actualizarEvento(Long eventoId, EventoSolicitud solicitud) {
+        Evento evento = bloquearEvento(eventoId);
+        validarEvento(solicitud);
 
-        Evento evento = eventoRepository.findById(eventoId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento no encontrado"));
+        if (evento.getCupoTotal() == null || evento.getCupoDisponible() == null
+                || evento.getCupoDisponible() < 0 || evento.getCupoDisponible() > evento.getCupoTotal()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El evento tiene un aforo previo inconsistente");
+        }
+        long cuposOcupados = evento.getCupoTotal() - evento.getCupoDisponible();
+        long disponible = solicitud.cupoTotal() - cuposOcupados;
+        if (disponible < 0 || (solicitud.cupoDisponible() != null && solicitud.cupoDisponible() != disponible)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La actualización debe conservar los cupos ocupados");
+        }
 
-        evento.setNombre(eventoActualizado.getNombre());
-        evento.setFecha(eventoActualizado.getFecha());
-        evento.setLugar(eventoActualizado.getLugar());
-        evento.setCupoTotal(eventoActualizado.getCupoTotal());
-        evento.setCupoDisponible(eventoActualizado.getCupoDisponible());
+        evento.setNombre(solicitud.nombre());
+        evento.setFecha(solicitud.fecha());
+        evento.setLugar(solicitud.lugar());
+        evento.setCupoTotal(solicitud.cupoTotal());
+        evento.setCupoDisponible(disponible);
 
         return eventoRepository.save(evento);
     }
 
     // Eliminar evento
+    @Transactional
     public void eliminarEvento(Long eventoId) {
-        eventoRepository.deleteById(eventoId);
+        Evento evento = bloquearEvento(eventoId);
+        if (reservaRepository.existsByEvento_Id(eventoId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El evento tiene reservas");
+        }
+        eventoRepository.delete(evento);
+    }
+
+    private Evento bloquearEvento(Long eventoId) {
+        return eventoRepository.buscarParaReserva(eventoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento no encontrado"));
+    }
+
+    private void validarEvento(EventoSolicitud solicitud) {
+        if (solicitud == null || vacio(solicitud.nombre()) || vacio(solicitud.fecha()) || vacio(solicitud.lugar())
+                || solicitud.cupoTotal() == null || solicitud.cupoTotal() < 0
+                || (solicitud.cupoDisponible() != null && (solicitud.cupoDisponible() < 0
+                        || solicitud.cupoDisponible() > solicitud.cupoTotal()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los datos del evento o su aforo no son válidos");
+        }
+    }
+
+    private boolean vacio(String texto) {
+        return texto == null || texto.isBlank();
     }
 
     // Reservar cupos
     @Transactional
-    public Reserva reservarCupos(Long eventoId, Reserva solicitud) {
+    public ReservaRespuesta reservarCupos(Long eventoId, ReservaSolicitud solicitud) {
         if (eventoId == null || eventoId <= 0
                 || solicitud == null
-                || solicitud.getOrdenId() == null || solicitud.getOrdenId() <= 0
-                || solicitud.getCantidad() == null || solicitud.getCantidad() <= 0) {
+                || solicitud.ordenId() == null || solicitud.ordenId() <= 0
+                || solicitud.cantidad() == null || solicitud.cantidad() <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "eventoId, ordenId y cantidad deben ser valores positivos"
             );
         }
 
-        Reserva existente = reservaRepository.findById(solicitud.getOrdenId()).orElse(null);
+        Reserva existente = reservaRepository.findById(solicitud.ordenId()).orElse(null);
         if (existente != null) {
-            return validarReservaRepetida(existente, eventoId, solicitud.getCantidad());
+            return validarReservaRepetida(existente, eventoId, solicitud.cantidad());
         }
 
-        Evento evento = eventoRepository.buscarParaReserva(eventoId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Evento no encontrado"
-                ));
+        Evento evento = bloquearEvento(eventoId);
 
         // Releer bajo bloqueo por si otra solicitud con el mismo ordenId terminó
         // mientras esta esperaba el bloqueo del evento.
-        existente = reservaRepository.buscarParaActualizar(solicitud.getOrdenId()).orElse(null);
+        existente = reservaRepository.buscarParaActualizar(solicitud.ordenId()).orElse(null);
         if (existente != null) {
-            return validarReservaRepetida(existente, eventoId, solicitud.getCantidad());
+            return validarReservaRepetida(existente, eventoId, solicitud.cantidad());
         }
 
-        if (evento.getCupoDisponible() == null || evento.getCupoDisponible() < solicitud.getCantidad()) {
+        if (evento.getCupoDisponible() == null || evento.getCupoDisponible() < solicitud.cantidad()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay cupos suficientes");
         }
 
-        evento.setCupoDisponible(evento.getCupoDisponible() - solicitud.getCantidad());
+        evento.setCupoDisponible(evento.getCupoDisponible() - solicitud.cantidad());
         eventoRepository.save(evento);
 
         Reserva reserva = new Reserva();
-        reserva.setOrdenId(solicitud.getOrdenId());
-        reserva.setEventoId(eventoId);
-        reserva.setCantidad(solicitud.getCantidad());
+        reserva.setOrdenId(solicitud.ordenId());
+        reserva.setEvento(evento);
+        reserva.setCantidad(solicitud.cantidad());
         reserva.setResultado("RESERVADA");
-        return reservaRepository.save(reserva);
+        return respuesta(reservaRepository.save(reserva));
     }
 
-    private Reserva validarReservaRepetida(Reserva existente, Long eventoId, Long cantidad) {
+    private ReservaRespuesta validarReservaRepetida(Reserva existente, Long eventoId, Long cantidad) {
         if (!existente.getEventoId().equals(eventoId) || !existente.getCantidad().equals(cantidad)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "El orden ya tiene una reserva con datos diferentes"
             );
         }
-        return existente;
+        return respuesta(existente);
+    }
+
+    private ReservaRespuesta respuesta(Reserva reserva) {
+        return new ReservaRespuesta(reserva.getOrdenId(), reserva.getEventoId(),
+                reserva.getCantidad(), reserva.getResultado());
     }
 }

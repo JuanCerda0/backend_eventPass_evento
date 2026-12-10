@@ -29,6 +29,20 @@ Content-Type: application/json
 
 La respuesta `200` incluye `ordenId`, `eventoId`, `cantidad` y `resultado: RESERVADA`. La reserva es idempotente para el mismo `ordenId`, evento y cantidad. La transacción bloquea la fila del evento al comprobar y descontar cupos, para evitar sobreventa concurrente.
 
+## Integridad del aforo
+
+- La creación exige nombre, fecha, lugar y aforo total no negativo. Si se omite el cupo disponible, toma el valor del total. Un cupo disponible fuera del rango devuelve `400`.
+- El PUT toma el mismo bloqueo del evento que la reserva. Recalcula el disponible a partir del total nuevo y el cupo ocupado persistido. Si se envía un disponible explícito, debe coincidir con el cálculo. Un cambio que desconozca cupos ya ocupados devuelve `409`.
+- Cada reserva se vincula con su evento mediante `@ManyToOne` y la columna existente `reservas_evento.evento_id`. El DELETE devuelve `409` cuando existen reservas. El ID de orden cruza el límite de servicio como dato.
+- En una base existente, comprueba que la siguiente consulta devuelva cero filas antes de desplegar y verifica después que MySQL haya creado la clave foránea. Si aparecen filas, revisa los casos con sus datos originales.
+
+```sql
+SELECT r.orden_id, r.evento_id
+FROM reservas_evento r
+LEFT JOIN eventos e ON e.id = r.evento_id
+WHERE e.id IS NULL;
+```
+
 Si no hay aforo, responde `409` con un `ProblemDetail` que incluye `code: AFORO_INSUFICIENTE` y `detail: No hay cupos suficientes`. Si el `ordenId` ya tiene una reserva con datos distintos, el `409` incluye `code: RESERVA_CONFLICTO`. Lambda solo marca la orden `RECHAZADA` ante el primer código; otros errores se reintentan. Identificadores o cantidades inválidos responden `400`; evento inexistente, `404`.
 
 Las escrituras de eventos están protegidas dentro del clúster con la clave de servicio; no se exponen por API Gateway. Si se desea administración desde clientes STAFF en el futuro, hará falta una ruta separada con autorización por rol. La reserva interna tampoco debe exponerse públicamente por Gateway.

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import Event_pass.eventos.model.Evento;
+import Event_pass.eventos.dto.EventoSolicitud;
 import Event_pass.eventos.services.EventoService;
 import Event_pass.eventos.security.ServicioInternoAuth;
 
@@ -50,7 +51,7 @@ public class EventoController {
     @PostMapping
     public ResponseEntity<Evento> crearEvento(
             @RequestHeader(value = "X-EventPass-Service-Key", required = false) String key,
-            @RequestBody Evento evento) {
+            @RequestBody EventoSolicitud evento) {
 
         auth.requireKey(key);
         Evento nuevoEvento = eventoService.crearEvento(evento);
@@ -63,7 +64,7 @@ public class EventoController {
     public ResponseEntity<Evento> actualizarEvento(
             @PathVariable Long eventoId,
             @RequestHeader(value = "X-EventPass-Service-Key", required = false) String key,
-            @RequestBody Evento evento) {
+            @RequestBody EventoSolicitud evento) {
 
         auth.requireKey(key);
         Evento eventoActualizado =
